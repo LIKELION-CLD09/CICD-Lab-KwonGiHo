@@ -6,11 +6,10 @@ on:
     paths:
       - 'app/**'
       - '.github/workflows/ci.yml'
+  # PR에는 paths 필터를 두지 않는다. 필수 상태 체크(Branch Protection)와 paths 필터를 함께 쓰면
+  # 필터에 걸려 워크플로가 안 돌 때 체크가 영원히 'Expected' 상태로 남아 PR이 머지되지 않는다.
   pull_request:
     branches: [ main ]
-    paths:
-      - 'app/**'
-      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 jobs:
