@@ -1,0 +1,76 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: my-app-gitops
+  namespace: deploy-lab
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: my-app-gitops
+  template:
+    metadata:
+      labels:
+        app: my-app-gitops
+    spec:
+      # Private GHCR 이미지를 받기 위한 Pull Secret.
+      # Secret 본체(토큰)는 클러스터에만 있고, Git에는 이름만 기록한다.
+      imagePullSecrets:
+        - name: ghcr-secret
+      containers:
+        - name: my-app
+          image: ghcr.io/likelion-cld09/cicd-lab-kwongiho:sha-d029e21
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: app-config
+          env:
+            # DB 접속 정보와 JWT 키는 클러스터의 Secret(app-secret)에서 주입한다.
+            - name: MYSQL_DATABASE
+              valueFrom: { secretKeyRef: { name: app-secret, key: MYSQL_DATABASE } }
+            - name: SPRING_DATASOURCE_URL
+              value: "jdbc:mysql://mysql:3306/$(MYSQL_DATABASE)?characterEncoding=UTF-8"
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom: { secretKeyRef: { name: app-secret, key: MYSQL_USER } }
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: { secretKeyRef: { name: app-secret, key: MYSQL_PASSWORD } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: app-secret, key: JWT_SECRET } }
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:MaxRAMPercentage=60 -XX:+UseSerialGC"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+  strategy:
+    canary:
+      steps:
+        - setWeight: 50
+        - pause: { duration: 15s }
+        - setWeight: 100
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: my-app-gitops-svc
+  namespace: deploy-lab
+spec:
+  type: ClusterIP
+  selector:
+    app: my-app-gitops
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
